@@ -24,7 +24,7 @@ class _SplashScreenState extends State<SplashScreen> {
   Future<void> _startApp() async {
     final authCubit = context.read<AuthCubit>();
     final sessionRestore = authCubit.restoreSession();
-    await Future.delayed(const Duration(milliseconds: 3800));
+    await Future.delayed(const Duration(milliseconds: 3500));
     await sessionRestore;
 
     if (!mounted) return;

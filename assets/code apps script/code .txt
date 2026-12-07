@@ -1,0 +1,1206 @@
+// =====================================================
+// CONFIGURATION
+// =====================================================
+
+const SPREADSHEET_ID =
+  '1RTULIwPYdOh610e3e1Nz1INgwRHFnVTRuepyrzy2hdU';
+
+const SHEETS = {
+  USERS: 'Users',
+  METHODS: 'Methods',
+  LINK: 'Link',
+  EMOTION: 'Emotion_History',
+  ACTIVITY: 'Activity_History',
+  INFORMATION: 'Information',
+  FEEDBACK: 'Feedback',
+  BOOKING: 'Booking',
+  DASS_TEST: 'DASS_Test'
+};
+
+// Google Drive folder for profile pictures
+const PROFILE_IMAGE_FOLDER_ID =
+  '1irPSuYJiV1fYwVFNMrM8uysYbsB7Pccx';
+
+
+// =====================================================
+// MAIN API - GET
+// =====================================================
+
+function doGet(e) {
+  try {
+    const params = e && e.parameter ? e.parameter : {};
+    const action = params.action;
+    const identifier = params.user_id || params.matrik_no || params.matric_no;
+
+    if (!action) {
+      return response(false, null, 'NO_ACTION');
+    }
+
+    switch (action) {
+
+      case 'getMethods':
+        return getMethods();
+
+      case 'getLink':
+        return getLink(params.method_id);
+
+      case 'getEmotionHistory':
+        return getEmotionHistory(identifier);
+
+      case 'getActivityHistory':
+        return getActivityHistory(identifier);
+
+      case 'getProfile':
+        return getProfile(identifier);
+
+      case 'getProfileImage':
+        return getProfileImage(identifier);
+
+      case 'getInformation':
+        return getInformation();
+
+      case 'getFeedback':
+      case 'getFeedbackHistory':
+        return getFeedback(identifier);
+
+      case 'getBooking':
+      case 'getBookingHistory':
+        return getBooking(identifier);
+
+      case 'getDassTest':
+      case 'getDassHistory':
+        return getDassTest(identifier);
+
+      default:
+        return response(false, null, 'UNKNOWN_ACTION');
+    }
+
+  } catch (error) {
+    return response(false, null, 'SERVER_ERROR');
+  }
+}
+
+
+// =====================================================
+// MAIN API - POST
+// =====================================================
+
+function doPost(e) {
+  try {
+
+    if (!e || !e.postData || !e.postData.contents) {
+      return response(false, null, 'NO_BODY');
+    }
+
+    const data = JSON.parse(e.postData.contents);
+    const action = data.action;
+
+    if (!action) {
+      return response(false, null, 'NO_ACTION');
+    }
+
+    switch (action) {
+
+      case 'register':
+        return register(data);
+
+      case 'login':
+        return login(data);
+
+      case 'forgotPassword':
+        return forgotPassword(data);
+
+      case 'saveEmotion':
+        return saveEmotion(data);
+
+      case 'saveActivity':
+        return saveActivity(data);
+
+      case 'saveFeedback':
+      case 'sendFeedback':
+        return saveFeedback(data);
+
+      case 'saveBooking':
+      case 'createBooking':
+        return saveBooking(data);
+
+      case 'getBooking':
+      case 'getBookingHistory':
+        return getBooking(data.user_id || data.matrik_no);
+
+      case 'saveDassTest':
+      case 'saveDass':
+        return saveDassTest(data);
+
+      case 'getDassTest':
+      case 'getDassHistory':
+        return getDassTest(data.user_id || data.matrik_no);
+
+      case 'updateProfile':
+        return updateProfile(data);
+
+      case 'getProfileImage':
+        return getProfileImage(data.user_id || data.matrik_no);
+
+      case 'uploadProfileImage':
+        return uploadProfileImage(data);
+
+      case 'deleteAccount':
+        return deleteAccount(data);
+
+      default:
+        return response(false, null, 'UNKNOWN_ACTION');
+    }
+
+  } catch (error) {
+    return response(false, null, 'SERVER_ERROR');
+  }
+}
+
+
+// =====================================================
+// REGISTER
+// Users: user_id (A) | matrik_no (B) | full_name (C) | password (D) | created_at (E) | updated_at (F) | user_image (G)
+// =====================================================
+
+function register(data) {
+  const sheet = getSheet(SHEETS.USERS);
+
+  const matrikNo = String(data.matrik_no || data.username || '').trim();
+  const fullName = String(data.full_name || '').trim();
+  const password = String(data.password || '').trim();
+
+  if (!matrikNo || !fullName || !password) {
+    return response(false, null, 'REQUIRED_FIELDS');
+  }
+
+  const values = sheet.getDataRange().getValues();
+
+  // Semak pendua matrik_no pada Kolum B
+  for (let i = 1; i < values.length; i++) {
+    const existingMatrikNo = String(values[i][1] || '').trim();
+    if (existingMatrikNo.toLowerCase() === matrikNo.toLowerCase()) {
+      return response(false, null, 'MATRIK_EXISTS');
+    }
+  }
+
+  const userId = generateId('U');
+  const now = getDateTime();
+
+  sheet.appendRow([
+    userId,
+    matrikNo,
+    fullName,
+    password,
+    now,
+    now,
+    ''
+  ]);
+
+  return response(true, {
+    user_id: userId,
+    matrik_no: matrikNo,
+    full_name: fullName,
+    user_image: ''
+  });
+}
+
+
+// =====================================================
+// LOGIN
+// =====================================================
+
+function login(data) {
+  const sheet = getSheet(SHEETS.USERS);
+
+  const matrikNo = String(data.matrik_no || data.username || data.user_id || '').trim();
+  const password = String(data.password || '').trim();
+
+  if (!matrikNo || !password) {
+    return response(false, null, 'REQUIRED_FIELDS');
+  }
+
+  const values = sheet.getDataRange().getValues();
+
+  for (let i = 1; i < values.length; i++) {
+    const storedUserId = String(values[i][0] || '').trim();
+    const storedMatrikNo = String(values[i][1] || '').trim();
+    const storedFullName = String(values[i][2] || '').trim();
+    const storedPassword = String(values[i][3] || '').trim();
+    const userImage = String(values[i][6] || '').trim();
+
+    if (
+      (storedMatrikNo.toLowerCase() === matrikNo.toLowerCase() ||
+       storedUserId.toLowerCase() === matrikNo.toLowerCase()) &&
+      storedPassword === password
+    ) {
+      return response(true, {
+        user_id: storedUserId,
+        matrik_no: storedMatrikNo,
+        full_name: storedFullName,
+        user_image: userImage
+      });
+    }
+  }
+
+  return response(false, null, 'INVALID_CREDENTIALS');
+}
+
+
+// =====================================================
+// FORGOT PASSWORD
+// =====================================================
+
+function forgotPassword(data) {
+  const sheet = getSheet(SHEETS.USERS);
+
+  const fullName = String(data.full_name || '').trim();
+  const matrikNo = String(data.matrik_no || data.username || data.user_id || '').trim();
+  const newPassword = String(data.new_password || '').trim();
+
+  if (!fullName || !matrikNo || !newPassword) {
+    return response(false, null, 'REQUIRED_FIELDS');
+  }
+
+  const values = sheet.getDataRange().getValues();
+
+  for (let i = 1; i < values.length; i++) {
+    const storedUserId = String(values[i][0] || '').trim();
+    const storedMatrikNo = String(values[i][1] || '').trim();
+    const storedFullName = String(values[i][2] || '').trim();
+
+    if (
+      storedFullName.toLowerCase() === fullName.toLowerCase() &&
+      (storedMatrikNo.toLowerCase() === matrikNo.toLowerCase() ||
+       storedUserId.toLowerCase() === matrikNo.toLowerCase())
+    ) {
+      const currentPassword = String(values[i][3] || '').trim();
+
+      if (currentPassword === newPassword) {
+        return response(false, null, 'SAME_PASSWORD');
+      }
+
+      sheet.getRange(i + 1, 4).setValue(newPassword);
+      sheet.getRange(i + 1, 6).setValue(getDateTime());
+
+      return response(true);
+    }
+  }
+
+  return response(false, null, 'USER_NOT_MATCH');
+}
+
+
+// =====================================================
+// UPDATE PROFILE (Menyokong suntingan no. matrik & semakan pendua)
+// =====================================================
+
+function updateProfile(data) {
+  const sheet = getSheet(SHEETS.USERS);
+
+  const userId = String(data.user_id || '').trim();
+  const currentMatrikNo = String(data.current_matrik_no || '').trim();
+  const newMatrikNo = String(data.new_matrik_no || data.matrik_no || '').trim();
+  const fullName = String(data.full_name || '').trim();
+
+  if ((!userId && !currentMatrikNo) || !fullName || !newMatrikNo) {
+    return response(false, null, 'INCOMPLETE_DATA');
+  }
+
+  // Dapatkan user sedia ada mengikut user_id atau current_matrik_no
+  const user = getUserInfo(userId || currentMatrikNo);
+  if (!user) {
+    return response(false, null, 'USER_NOT_FOUND');
+  }
+
+  // Jika pengguna menukar nombor matrik, semak sama ada sudah digunakan oleh pengguna lain
+  if (newMatrikNo.toLowerCase() !== user.matrik_no.toLowerCase()) {
+    const values = sheet.getDataRange().getValues();
+    for (let i = 1; i < values.length; i++) {
+      // Abaikan baris rekod pengguna ini sendiri
+      if (i + 1 === user.rowIndex) continue;
+
+      const existingMatrik = String(values[i][1] || '').trim();
+      if (existingMatrik.toLowerCase() === newMatrikNo.toLowerCase()) {
+        return response(false, null, 'MATRIK_EXISTS');
+      }
+    }
+
+    // Kemaskini matrik_no di Column B (Kolum 2)
+    sheet.getRange(user.rowIndex, 2).setValue(newMatrikNo);
+  }
+
+  // Kemaskini full_name di Column C (Kolum 3)
+  sheet.getRange(user.rowIndex, 3).setValue(fullName);
+
+  if (data.user_image !== undefined) {
+    const userImage = String(data.user_image || '').trim();
+    sheet.getRange(user.rowIndex, 7).setValue(userImage);
+  }
+
+  // Kemaskini updated_at di Column F (Kolum 6)
+  sheet.getRange(user.rowIndex, 6).setValue(getDateTime());
+
+  // Sinkronisasikan matrik_no & nama baharu pada rekod sejarah pengguna yang lain
+  syncUserRecords(user.user_id, newMatrikNo, fullName);
+
+  const latestImage = String(
+    sheet.getRange(user.rowIndex, 7).getValue() || ''
+  );
+
+  return response(true, {
+    user_id: user.user_id,
+    matrik_no: newMatrikNo,
+    full_name: fullName,
+    user_image: latestImage
+  });
+}
+
+
+// =====================================================
+// HELPER - SYNC USER RECORDS ACROSS SHEETS
+// =====================================================
+
+function syncUserRecords(userId, newMatrikNo, newFullName) {
+  if (!userId) return;
+
+  const sheetsToSync = [
+    { name: SHEETS.EMOTION, matrikCol: 3, nameCol: 4 },
+    { name: SHEETS.ACTIVITY, matrikCol: 3, nameCol: 4 },
+    { name: SHEETS.FEEDBACK, matrikCol: 3, nameCol: 4 },
+    { name: SHEETS.BOOKING, matrikCol: 3, nameCol: 5 },
+    { name: SHEETS.DASS_TEST, matrikCol: 3, nameCol: 4 }
+  ];
+
+  for (let s = 0; s < sheetsToSync.length; s++) {
+    try {
+      const sh = getSheet(sheetsToSync[s].name);
+      const data = sh.getDataRange().getValues();
+      for (let r = 1; r < data.length; r++) {
+        const rowUserId = String(data[r][1] || '').trim().toLowerCase();
+        if (rowUserId === userId.toLowerCase()) {
+          if (newMatrikNo) sh.getRange(r + 1, sheetsToSync[s].matrikCol).setValue(newMatrikNo);
+          if (newFullName) sh.getRange(r + 1, sheetsToSync[s].nameCol).setValue(newFullName);
+        }
+      }
+    } catch (_) {}
+  }
+}
+
+
+// =====================================================
+// SAVE EMOTION (Emotion_History Sheet)
+// =====================================================
+
+function saveEmotion(data) {
+  const sheet = getSheet(SHEETS.EMOTION);
+
+  const identifier = String(data.user_id || data.matrik_no || '').trim();
+  const answer = String(data.answer || '').trim();
+
+  if (!identifier || !answer) {
+    return response(false, null, 'REQUIRED_FIELDS');
+  }
+
+  const user = getUserInfo(identifier);
+  if (!user) {
+    return response(false, null, 'USER_NOT_FOUND');
+  }
+
+  const now = new Date();
+  const date = Utilities.formatDate(now, Session.getScriptTimeZone(), 'yyyy-MM-dd');
+  const time = Utilities.formatDate(now, Session.getScriptTimeZone(), 'HH:mm:ss');
+  const checkId = generateId('E');
+
+  sheet.appendRow([
+    checkId,
+    user.user_id,
+    user.matrik_no,
+    user.full_name,
+    answer,
+    date,
+    time
+  ]);
+
+  return response(true, {
+    check_id: checkId,
+    user_id: user.user_id,
+    matrik_no: user.matrik_no,
+    full_name: user.full_name
+  });
+}
+
+
+// =====================================================
+// GET EMOTION HISTORY
+// =====================================================
+
+function getEmotionHistory(identifier) {
+  if (!identifier) {
+    return response(false, null, 'MATRIK_REQUIRED');
+  }
+
+  const sheet = getSheet(SHEETS.EMOTION);
+  const values = sheet.getDataRange().getValues();
+  const history = [];
+  const clean = String(identifier).trim().toLowerCase();
+
+  for (let i = 1; i < values.length; i++) {
+    const rowUserId = String(values[i][1] || '').trim().toLowerCase();
+    const rowMatrikNo = String(values[i][2] || '').trim().toLowerCase();
+
+    if (rowUserId === clean || rowMatrikNo === clean) {
+      history.push({
+        check_id: String(values[i][0]),
+        user_id: String(values[i][1]),
+        matrik_no: String(values[i][2]),
+        full_name: String(values[i][3]),
+        answer: String(values[i][4]),
+        date: formatSheetDate(values[i][5]),
+        time: formatSheetTime(values[i][6])
+      });
+    }
+  }
+
+  return response(true, { history: history });
+}
+
+
+// =====================================================
+// SAVE ACTIVITY (Activity_History Sheet)
+// =====================================================
+
+function saveActivity(data) {
+  const sheet = getSheet(SHEETS.ACTIVITY);
+
+  const identifier = String(data.user_id || data.matrik_no || data.matric_no || '').trim();
+  const methodId = String(data.method_id || '').trim();
+  const methodName = String(data.method_name || '').trim();
+
+  if (!identifier || !methodId || !methodName) {
+    return response(false, null, 'INCOMPLETE_DATA');
+  }
+
+  const user = getUserInfo(identifier);
+  if (!user) {
+    return response(false, null, 'USER_NOT_FOUND');
+  }
+
+  const now = new Date();
+  const date = Utilities.formatDate(now, Session.getScriptTimeZone(), 'yyyy-MM-dd');
+  const time = Utilities.formatDate(now, Session.getScriptTimeZone(), 'HH:mm:ss');
+  const activityId = generateId('A');
+
+  sheet.appendRow([
+    activityId,
+    user.user_id,
+    user.matrik_no,
+    user.full_name,
+    methodId,
+    methodName,
+    date,
+    time
+  ]);
+
+  return response(true, {
+    activity_id: activityId,
+    user_id: user.user_id,
+    matrik_no: user.matrik_no,
+    full_name: user.full_name
+  });
+}
+
+
+// =====================================================
+// GET ACTIVITY HISTORY
+// =====================================================
+
+function getActivityHistory(identifier) {
+  if (!identifier) {
+    return response(false, null, 'MATRIK_REQUIRED');
+  }
+
+  const sheet = getSheet(SHEETS.ACTIVITY);
+  const values = sheet.getDataRange().getValues();
+  const history = [];
+  const clean = String(identifier).trim().toLowerCase();
+
+  for (let i = 1; i < values.length; i++) {
+    const rowUserId = String(values[i][1] || '').trim().toLowerCase();
+    const rowMatrikNo = String(values[i][2] || '').trim().toLowerCase();
+
+    if (rowUserId === clean || rowMatrikNo === clean) {
+      history.push({
+        activity_id: String(values[i][0]),
+        user_id: String(values[i][1]),
+        matrik_no: String(values[i][2]),
+        matric_no: String(values[i][2]),
+        full_name: String(values[i][3]),
+        method_id: String(values[i][4]),
+        method_name: String(values[i][5]),
+        date: formatSheetDate(values[i][6]),
+        time: formatSheetTime(values[i][7])
+      });
+    }
+  }
+
+  return response(true, { history: history });
+}
+
+
+// =====================================================
+// SAVE FEEDBACK (Feedback Sheet)
+// =====================================================
+
+function saveFeedback(data) {
+  const sheet = getSheet(SHEETS.FEEDBACK);
+
+  const identifier = String(data.user_id || data.matrik_no || '').trim();
+  const methodId = String(data.method_id || '').trim();
+  const methodName = String(data.method_name || '').trim();
+  const answer = String(data.answer || '').trim();
+  const description = String(data.description || '').trim();
+
+  if (!identifier || !answer) {
+    return response(false, null, 'REQUIRED_FIELDS');
+  }
+
+  const user = getUserInfo(identifier);
+  if (!user) {
+    return response(false, null, 'USER_NOT_FOUND');
+  }
+
+  const now = new Date();
+  const date = Utilities.formatDate(now, Session.getScriptTimeZone(), 'yyyy-MM-dd');
+  const time = Utilities.formatDate(now, Session.getScriptTimeZone(), 'HH:mm:ss');
+  const feedbackId = generateId('F');
+
+  sheet.appendRow([
+    feedbackId,
+    user.user_id,
+    user.matrik_no,
+    user.full_name,
+    methodId,
+    methodName,
+    answer,
+    description,
+    date,
+    time
+  ]);
+
+  return response(true, {
+    feedback_id: feedbackId,
+    user_id: user.user_id,
+    matrik_no: user.matrik_no,
+    full_name: user.full_name,
+    method_id: methodId,
+    method_name: methodName,
+    answer: answer,
+    description: description,
+    date: date,
+    time: time
+  });
+}
+
+
+// =====================================================
+// GET FEEDBACK
+// =====================================================
+
+function getFeedback(identifier) {
+  if (!identifier) {
+    return response(false, null, 'MATRIK_REQUIRED');
+  }
+
+  const sheet = getSheet(SHEETS.FEEDBACK);
+  const values = sheet.getDataRange().getValues();
+  const feedback = [];
+  const clean = String(identifier).trim().toLowerCase();
+
+  for (let i = 1; i < values.length; i++) {
+    const rowUserId = String(values[i][1] || '').trim().toLowerCase();
+    const rowMatrikNo = String(values[i][2] || '').trim().toLowerCase();
+
+    if (rowUserId === clean || rowMatrikNo === clean) {
+      feedback.push({
+        feedback_id: String(values[i][0]),
+        user_id: String(values[i][1]),
+        matrik_no: String(values[i][2]),
+        full_name: String(values[i][3]),
+        method_id: String(values[i][4]),
+        method_name: String(values[i][5]),
+        answer: String(values[i][6]),
+        description: String(values[i][7]),
+        date: formatSheetDate(values[i][8]),
+        time: formatSheetTime(values[i][9])
+      });
+    }
+  }
+
+  return response(true, { feedback: feedback });
+}
+
+
+// =====================================================
+// SAVE BOOKING (Booking Sheet)
+// =====================================================
+
+function saveBooking(data) {
+  const sheet = getSheet(SHEETS.BOOKING);
+
+  const identifier = String(data.user_id || data.matrik_no || '').trim();
+  const email = String(data.email || '').trim();
+  const noIc = String(data.no_ic || '').trim();
+  const praktikum = String(data.praktikum || '').trim();
+  const noPhone = String(data.no_phone || '').trim();
+
+  const gender = String(data.gender || '').trim();
+  const race = String(data.race || '').trim();
+  const aliran = String(data.aliran || '').trim();
+  const jenisPerkhidmatan = String(data.jenis_perkhidmatan || '').trim();
+  const isu = String(data.isu || '').trim();
+  const tarikh = String(data.tarikh || data.date || '').trim();
+  const masa = String(data.masa || data.time || '').trim();
+
+  if (!identifier) {
+    return response(false, null, 'MATRIK_REQUIRED');
+  }
+
+  const user = getUserInfo(identifier);
+  if (!user) {
+    return response(false, null, 'USER_NOT_FOUND');
+  }
+
+  const fullName = String(data.full_name || user.full_name).trim();
+  const bookingId = generateId('B');
+
+  sheet.appendRow([
+    bookingId,
+    user.user_id,
+    user.matrik_no,
+    email,
+    fullName,
+    noIc,
+    gender,
+    race,
+    aliran,
+    praktikum,
+    noPhone,
+    jenisPerkhidmatan,
+    isu,
+    tarikh,
+    masa
+  ]);
+
+  return response(true, {
+    booking_id: bookingId,
+    user_id: user.user_id,
+    matrik_no: user.matrik_no,
+    email: email,
+    full_name: fullName,
+    no_ic: noIc,
+    gender: gender,
+    race: race,
+    aliran: aliran,
+    praktikum: praktikum,
+    no_phone: noPhone,
+    jenis_perkhidmatan: jenisPerkhidmatan,
+    isu: isu,
+    tarikh: tarikh,
+    masa: masa
+  });
+}
+
+
+// =====================================================
+// GET BOOKING
+// =====================================================
+
+function getBooking(identifier) {
+  const sheet = getSheet(SHEETS.BOOKING);
+  const values = sheet.getDataRange().getValues();
+  const bookings = [];
+  const clean = identifier ? String(identifier).trim().toLowerCase() : '';
+
+  for (let i = 1; i < values.length; i++) {
+    if (!values[i][0]) continue;
+
+    const rowUserId = String(values[i][1] || '').trim().toLowerCase();
+    const rowMatrikNo = String(values[i][2] || '').trim().toLowerCase();
+
+    if (clean && rowUserId !== clean && rowMatrikNo !== clean) {
+      continue;
+    }
+
+    bookings.push({
+      booking_id: String(values[i][0]),
+      user_id: String(values[i][1]),
+      matrik_no: String(values[i][2]),
+      email: String(values[i][3]),
+      full_name: String(values[i][4]),
+      no_ic: String(values[i][5]),
+      gender: String(values[i][6]),
+      race: String(values[i][7]),
+      aliran: String(values[i][8]),
+      praktikum: String(values[i][9]),
+      no_phone: String(values[i][10]),
+      jenis_perkhidmatan: String(values[i][11]),
+      isu: String(values[i][12]),
+      tarikh: formatSheetDate(values[i][13]),
+      masa: formatSheetTime(values[i][14])
+    });
+  }
+
+  return response(true, { bookings: bookings });
+}
+
+
+// =====================================================
+// SAVE DASS TEST (DASS_Test Sheet)
+// =====================================================
+
+function saveDassTest(data) {
+  const sheet = getSheet(SHEETS.DASS_TEST);
+
+  const identifier = String(data.user_id || data.matrik_no || '').trim();
+  const stress = String(data.stress !== undefined ? data.stress : '').trim();
+  const anzieti = String(
+    data.anzieti !== undefined
+      ? data.anzieti
+      : data.anxiety !== undefined
+      ? data.anxiety
+      : ''
+  ).trim();
+  const depression = String(
+    data.depression !== undefined ? data.depression : ''
+  ).trim();
+
+  if (!identifier) {
+    return response(false, null, 'MATRIK_REQUIRED');
+  }
+
+  const user = getUserInfo(identifier);
+  if (!user) {
+    return response(false, null, 'USER_NOT_FOUND');
+  }
+
+  const fullName = String(data.full_name || user.full_name).trim();
+  const testId = generateId('D');
+
+  sheet.appendRow([
+    testId,
+    user.user_id,
+    user.matrik_no,
+    fullName,
+    stress,
+    anzieti,
+    depression
+  ]);
+
+  return response(true, {
+    test_id: testId,
+    user_id: user.user_id,
+    matrik_no: user.matrik_no,
+    full_name: fullName,
+    stress: stress,
+    anzieti: anzieti,
+    depression: depression
+  });
+}
+
+
+// =====================================================
+// GET DASS TEST
+// =====================================================
+
+function getDassTest(identifier) {
+  const sheet = getSheet(SHEETS.DASS_TEST);
+  const values = sheet.getDataRange().getValues();
+  const results = [];
+  const clean = identifier ? String(identifier).trim().toLowerCase() : '';
+
+  for (let i = 1; i < values.length; i++) {
+    if (!values[i][0]) continue;
+
+    const rowUserId = String(values[i][1] || '').trim().toLowerCase();
+    const rowMatrikNo = String(values[i][2] || '').trim().toLowerCase();
+
+    if (clean && rowUserId !== clean && rowMatrikNo !== clean) {
+      continue;
+    }
+
+    results.push({
+      test_id: String(values[i][0]),
+      user_id: String(values[i][1]),
+      matrik_no: String(values[i][2]),
+      full_name: String(values[i][3]),
+      stress: String(values[i][4]),
+      anzieti: String(values[i][5]),
+      depression: String(values[i][6])
+    });
+  }
+
+  return response(true, { results: results });
+}
+
+
+// =====================================================
+// GET PROFILE
+// =====================================================
+
+function getProfile(identifier) {
+  if (!identifier) {
+    return response(false, null, 'MATRIK_REQUIRED');
+  }
+
+  const user = getUserInfo(identifier);
+  if (!user) {
+    return response(false, null, 'USER_NOT_FOUND');
+  }
+
+  return response(true, {
+    user_id: user.user_id,
+    matrik_no: user.matrik_no,
+    full_name: user.full_name,
+    user_image: user.user_image
+  });
+}
+
+
+// =====================================================
+// GET PROFILE IMAGE (Base64 untuk elak sekatan CORS di Web)
+// =====================================================
+
+function getProfileImage(identifier) {
+  if (!identifier) {
+    return response(false, null, 'MATRIK_REQUIRED');
+  }
+
+  const user = getUserInfo(identifier);
+  if (!user || !user.user_image) {
+    return response(false, null, 'NO_IMAGE');
+  }
+
+  try {
+    // Ekstrak ID fail dari pautan Google Drive
+    let fileId = user.user_image;
+    const match = user.user_image.match(/id=([a-zA-Z0-9_-]+)/);
+    if (match && match[1]) {
+      fileId = match[1];
+    }
+
+    const file = DriveApp.getFileById(fileId);
+    const blob = file.getBlob();
+    const base64 = Utilities.base64Encode(blob.getBytes());
+    const mimeType = blob.getContentType() || 'image/jpeg';
+
+    return response(true, {
+      image_base64: base64,
+      mime_type: mimeType
+    });
+  } catch (error) {
+    return response(false, null, 'LOAD_FAILED');
+  }
+}
+
+
+// =====================================================
+// UPLOAD PROFILE IMAGE
+// =====================================================
+
+function uploadProfileImage(data) {
+  const identifier = String(data.user_id || data.matrik_no || '').trim();
+  const base64Image = String(data.image_base64 || '').trim();
+  const fileName = String(data.file_name || 'profile_image.jpg').trim();
+  const mimeType = String(data.mime_type || 'image/jpeg').trim();
+
+  if (!identifier) {
+    return response(false, null, 'MATRIK_REQUIRED');
+  }
+
+  if (!base64Image) {
+    return response(false, null, 'IMAGE_REQUIRED');
+  }
+
+  if (!mimeType.startsWith('image/')) {
+    return response(false, null, 'INVALID_FILE_TYPE');
+  }
+
+  let cleanBase64 = base64Image;
+  if (cleanBase64.indexOf(',') !== -1) {
+    cleanBase64 = cleanBase64.split(',')[1];
+  }
+
+  try {
+    const user = getUserInfo(identifier);
+    if (!user) {
+      return response(false, null, 'USER_NOT_FOUND');
+    }
+
+    const userSheet = getSheet(SHEETS.USERS);
+    const imageBytes = Utilities.base64Decode(cleanBase64);
+    const blob = Utilities.newBlob(imageBytes, mimeType, fileName);
+    const folder = getProfileImageFolder();
+    const file = folder.createFile(blob);
+
+    try {
+      file.setSharing(
+        DriveApp.Access.ANYONE_WITH_LINK,
+        DriveApp.Permission.VIEW
+      );
+    } catch (sharingError) {
+      Logger.log('Sharing error ignored: ' + sharingError.message);
+    }
+
+    const fileId = file.getId();
+    const imageUrl =
+      'https://drive.google.com/uc?export=view&id=' + fileId;
+
+    userSheet.getRange(user.rowIndex, 7).setValue(imageUrl);
+    userSheet.getRange(user.rowIndex, 6).setValue(getDateTime());
+
+    SpreadsheetApp.flush();
+
+    return response(true, {
+      user_id: user.user_id,
+      matrik_no: user.matrik_no,
+      user_image: imageUrl,
+      file_id: fileId,
+      file_name: fileName
+    });
+
+  } catch (error) {
+    return response(false, null, 'UPLOAD_FAILED');
+  }
+}
+
+
+// =====================================================
+// DELETE ACCOUNT
+// =====================================================
+
+function deleteAccount(data) {
+  try {
+    const identifier = String(data.user_id || data.matrik_no || '').trim();
+    if (!identifier) {
+      return response(false, null, 'MATRIK_REQUIRED');
+    }
+
+    const user = getUserInfo(identifier);
+    if (!user) {
+      return response(false, null, 'USER_NOT_FOUND');
+    }
+
+    const sheet = getSheet(SHEETS.USERS);
+    sheet.deleteRow(user.rowIndex);
+    SpreadsheetApp.flush();
+
+    return response(true);
+
+  } catch (error) {
+    return response(false, null, 'DELETE_FAILED');
+  }
+}
+
+
+// =====================================================
+// GET METHODS
+// =====================================================
+
+function getMethods() {
+  const sheet = getSheet(SHEETS.METHODS);
+  const values = sheet.getDataRange().getValues();
+  const methods = [];
+
+  for (let i = 1; i < values.length; i++) {
+    if (!values[i][0]) continue;
+    methods.push({
+      method_id: String(values[i][0]),
+      method_name: String(values[i][1]),
+      description: String(values[i][2])
+    });
+  }
+
+  return response(true, { methods: methods });
+}
+
+
+// =====================================================
+// GET LINK
+// =====================================================
+
+function getLink(methodId) {
+  const sheet = getSheet(SHEETS.LINK);
+  const values = sheet.getDataRange().getValues();
+  const links = [];
+
+  for (let i = 1; i < values.length; i++) {
+    if (!values[i][0]) continue;
+    if (
+      methodId &&
+      String(values[i][1]).trim() !== String(methodId).trim()
+    ) {
+      continue;
+    }
+    links.push({
+      link_id: String(values[i][0]),
+      method_id: String(values[i][1]),
+      link_url: String(values[i][2]),
+      link_name: String(values[i][3])
+    });
+  }
+
+  return response(true, { links: links });
+}
+
+
+// =====================================================
+// GET INFORMATION
+// =====================================================
+
+function getInformation() {
+  const sheet = getSheet(SHEETS.INFORMATION);
+  const values = sheet.getDataRange().getValues();
+  const information = [];
+
+  for (let i = 1; i < values.length; i++) {
+    if (!values[i][0]) continue;
+    information.push({
+      info_id: String(values[i][0]),
+      info_name: String(values[i][1]),
+      info_description: String(values[i][2])
+    });
+  }
+
+  return response(true, { information: information });
+}
+
+
+// =====================================================
+// HELPER - GET USER INFO
+// =====================================================
+
+function getUserInfo(identifier) {
+  if (!identifier) return null;
+  const userSheet = getSheet(SHEETS.USERS);
+  const values = userSheet.getDataRange().getValues();
+  const clean = String(identifier).trim().toLowerCase();
+
+  for (let i = 1; i < values.length; i++) {
+    const uId = String(values[i][0] || '').trim();
+    const mNo = String(values[i][1] || '').trim();
+
+    if (uId.toLowerCase() === clean || mNo.toLowerCase() === clean) {
+      return {
+        user_id: uId,
+        matrik_no: mNo,
+        full_name: String(values[i][2] || '').trim(),
+        user_image: String(values[i][6] || '').trim(),
+        rowIndex: i + 1
+      };
+    }
+  }
+
+  return null;
+}
+
+
+// =====================================================
+// HELPER - GET PROFILE IMAGE FOLDER
+// =====================================================
+
+function getProfileImageFolder() {
+  return DriveApp.getFolderById(PROFILE_IMAGE_FOLDER_ID);
+}
+
+
+// =====================================================
+// HELPER - FORMAT SHEET DATE
+// =====================================================
+
+function formatSheetDate(value) {
+  if (!value) return '';
+  if (value instanceof Date && !isNaN(value.getTime())) {
+    return Utilities.formatDate(value, Session.getScriptTimeZone(), 'yyyy-MM-dd');
+  }
+  return String(value);
+}
+
+
+// =====================================================
+// HELPER - FORMAT SHEET TIME
+// =====================================================
+
+function formatSheetTime(value) {
+  if (!value) return '';
+  if (value instanceof Date && !isNaN(value.getTime())) {
+    return Utilities.formatDate(value, Session.getScriptTimeZone(), 'HH:mm:ss');
+  }
+  return String(value);
+}
+
+
+// =====================================================
+// HELPER - GET SHEET
+// =====================================================
+
+function getSheet(sheetName) {
+  const spreadsheet = SpreadsheetApp.openById(SPREADSHEET_ID);
+  const sheet = spreadsheet.getSheetByName(sheetName);
+
+  if (!sheet) {
+    throw new Error('Sheet not found: ' + sheetName);
+  }
+
+  return sheet;
+}
+
+
+// =====================================================
+// HELPER - GENERATE ID
+// =====================================================
+
+function generateId(prefix) {
+  return (
+    prefix +
+    new Date().getTime() +
+    Math.floor(Math.random() * 1000)
+  );
+}
+
+
+// =====================================================
+// HELPER - GET DATE TIME
+// =====================================================
+
+function getDateTime() {
+  return Utilities.formatDate(
+    new Date(),
+    Session.getScriptTimeZone(),
+    'yyyy-MM-dd HH:mm:ss'
+  );
+}
+
+
+// =====================================================
+// HELPER - API RESPONSE
+// =====================================================
+
+function response(success, data, error) {
+  if (!success && typeof data === 'string' && !error) {
+    error = data;
+    data = {};
+  }
+
+  const payload = {
+    success: success,
+    data: data !== undefined && data !== null ? data : {}
+  };
+
+  if (error) {
+    payload.error = String(error);
+  }
+
+  return ContentService.createTextOutput(JSON.stringify(payload))
+    .setMimeType(ContentService.MimeType.JSON);
+}
