@@ -4,7 +4,7 @@ import '../utils/app_messages.dart';
 
 class ApiService {
   static const String baseUrl =
-      'https://script.google.com/macros/s/AKfycbwZ-qegsJhtOD0iFCeUq47_I07UtDW_FXpkNEXkQiPq7EWDUzLnTiDcNSbEATK9fAtH/exec';
+      'https://script.google.com/macros/s/AKfycbzdbiLc9qHmT3Fetj2dzmOaS-8Px-o5AzNYoGHEfP9nHl6aMQAqSV0_2MlVSX1hrHYh/exec';
 
   // =========================
   // POST REQUEST
